@@ -230,6 +230,8 @@ export class NonAuthenticatedClient {
 	}
 };
 
+const milliseconds = (ms) => new Promise((f) => setTimeout(f, ms));
+
 export class AuthenticatedClient extends NonAuthenticatedClient {
 	#payload = undefined;
 	#apiClient = undefined;
@@ -279,7 +281,32 @@ export class AuthenticatedClient extends NonAuthenticatedClient {
 		this.#logger?.(`< ${this.domain.hostname} points with CNAME to ${this.acmeDomainName}`);
 		return true;
 	}
-	async checkTXT(expected, useThrow = false) {
+	async checkTxtOrWait(expected, numberOfAttempts = 5, baseWait = 1500, useThrow = false) {
+		let wait = baseWait;
+		let attempt = 1;
+		for (;;) {
+			const values = await this.txt;
+			if (values.includes(expected)) {
+				this.#logger?.(`+ attempt ${attempt} succeed, TXT ${this.domain.hostname} contains expected value`);
+				return true;
+			}
+			
+			if (attempt < numberOfAttempts) {
+				this.#logger?.(`| attempt ${attempt} / ${numberOfAttempts} failed, waiting ${wait/1000}sec...`);
+				await milliseconds(wait);
+				attempt++;
+				wait *= 2;
+				continue;
+			}
+			
+			this.#logger?.(`! last attempt failed, failing...`);
+			if (useThrow) {
+				throw new AcmeError("DNS TXT doesn't contains expected value", {hostname: this.domain.hostname, values, expected});
+			}
+			return false;
+		}
+	}
+	async checkTxt(expected, useThrow = false) {
 		const values = await this.txt;
 		if (!values.includes(expected)) {
 			if (!useThrow) {
@@ -396,7 +423,7 @@ if (module_url === process_executable) {
 		});
 		
 		const domain = await client.certBotIdentifier;
-		const value = await domain.updateCertBotValidationTXT();
+		const value = await domain.updateCertBotValidationTxt();
 		process.exit(0);
 	} catch (e) {
 		if (e instanceof AcmeError) {
