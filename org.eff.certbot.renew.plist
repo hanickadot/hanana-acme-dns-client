@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.eff.certbot.renew</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/certbot</string>
+		<string>renew</string>
+		<string>-q</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/certbot/error.log</string>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/certbot/certbot.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>55</integer>
+	</dict>
+	<key>UserName</key>
+  <string>YOUR_SERVICE_USERNAME</string>
+</dict>
+</plist>

@@ -29,7 +29,7 @@ export class Domain {
 	#prefix = undefined;
 	#name = undefined;
 	#suffix = undefined;
-	constructor(name, prefix = "_acme-challenge.", suffix = ".") {
+	constructor(name, prefix = "_acme-challenge.", suffix = "") {
 		this.#name = name;
 		this.#prefix = prefix;
 		this.#suffix = suffix;
@@ -188,7 +188,8 @@ export class AuthStorage extends AuthStorageInterface {
 	}
 	async #writeAll(content) {
 		const fd = await this.#fileDescriptor();
-		await fd.writeFile(JSON.stringify(content, null, "  "), {encoding: "utf-8"});
+		await fd.truncate(0);
+		await fd.write(JSON.stringify(content, null, "  "), 0, {encoding: "utf-8"});
 		this.#content = undefined;
 	}
 	async #getContent() {
@@ -372,7 +373,7 @@ export class Client {
 		}
 		return domainName;
 	}
-	async #getAccount(domainName, allowFrom = undefined) {
+	async maybeGet(domainName, allowFrom = undefined) {
 		const existing = (await this.#storage.readAccount(domainName));
 		if (existing === undefined) {
 			return undefined;
@@ -385,11 +386,11 @@ export class Client {
 		return this.#createAuthenticatedClient(domainName, registeredAndStored, allowFrom);
 	}
 	async get(domainName, allowFrom = undefined) {
-		return (await this.#getAccount(domainName, allowFrom)) 
+		return (await this.maybeGet(domainName, allowFrom)) 
 			?? AcmeError.throwException(`not existing account '${domainName}'`);
 	}
 	async getOrRegister(domainName, allowFrom = undefined) {
-		return (await this.#getAccount(domainName, allowFrom)) 
+		return (await this.maybeGet(domainName, allowFrom)) 
 			?? (await this.register(domainName, allowFrom)) 
 			?? AcmeError.throwException(`unable to get or register account '${domainName}'`);
 	}
@@ -409,21 +410,91 @@ const module_url = import.meta.url;
 const process_executable = pathToFileURL(process.argv[1]).href;
 
 if (module_url === process_executable) {
+	
+	const args = [...process.argv];
+	args.shift(2);
+	
+	function get_argument(regex, group = 1) {
+		console.assert(regex instanceof RegExp, "regex must be RegExp");
+		for (const arg of args) {
+			const tmp = regex.exec(arg);
+			if (tmp) {
+				if (group !== undefined) {
+					return tmp[group];
+				}
+				return [...tmp];
+			}
+		}
+		return undefined;
+	}
+	
+	function get_all_arguments(regex, group = 1) {
+		console.assert(regex instanceof RegExp, "regex must be RegExp");
+		return args.map(arg => {
+			const tmp = regex.exec(arg);
+			if (tmp === null) {
+				return null;
+			} 
+			if (group !== undefined) {
+				return tmp[group];
+			}
+			return [...tmp];
+		}).filter(v => v !== null);
+	}
+	
+	const options = {
+		url: (get_argument(/--url=(.+)/) ?? "https://auth.acme-dns.io"),
+		path: (get_argument(/--(?:credentials-)?path=(.+)/) ?? "acmedns.json"),
+		allow_from: (get_all_arguments(/--allow-from=(.+)/) ?? [])
+	}
+	
+	
 	try {
-		const ACME_URL = "https://auth.acme-dns.io";
-		const STORAGE_PATH = "acmedns.json";
-		const ALLOW_FROM = ["1.2.3.4/32", "::1/128"];
-		
 		// create API & credentials storage client
 		const client = new Client({
-			url: ACME_URL,
-			path: STORAGE_PATH,
-			allowFrom: ALLOW_FROM,
-			verbose: process.env.CERTBOT_VERBOSE === "yes",
+			url: options.url,
+			path: options.path,
+			allowAccountOverwrite: true,
+			allowFrom: options.allow_from,
 		});
 		
-		const domain = await client.certBotIdentifier;
-		const value = await domain.updateCertBotValidationTxt();
+		const domains = get_all_arguments(/--(?:register|domain)=(.+)/) ?? [];
+		for (const identifier of domains) {
+			let object = undefined;
+			try {
+				object = await client.maybeGet(identifier);
+				if (object !== undefined) {
+					console.log("> existing identifier: ", object.domain.name);
+				}
+			} catch (e) {
+				if (e instanceof AcmeError) {
+					console.log(...e.description);
+				} else {
+					throw e;
+				}
+			}
+			
+			if (object === undefined) {
+				try {
+					object = await client.register(identifier);
+					console.log("> new identifier: ", object.domain.name);
+				} catch (e) {
+					if (e instanceof AcmeError) {
+						console.log(...e.description);
+						continue;
+					} else {
+						throw e;
+					}
+				}
+			}
+			
+			console.assert(object !== undefined, "account should existing");
+			
+			if (!await object.checkCNAME(false)) {
+				console.log(`set CNAME DNS record '${object.domain.hostname}' pointing to '${object.acmeDomainName}'`);
+			}
+			continue;
+		}
 		process.exit(0);
 	} catch (e) {
 		if (e instanceof AcmeError) {
