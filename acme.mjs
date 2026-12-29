@@ -317,20 +317,20 @@ export class AuthenticatedClient extends NonAuthenticatedClient {
 		this.#logger?.(`< ${this.domain.hostname} has TXT record containing expected value`);
 		return true;
 	}
-	async updateTXT(value) {
+	async updateTxt(value) {
 		this.#logger?.(`> checking if CNAME of '${this.domain.hostname}' points to '${this.acmeDomainName}'`);
 		await this.checkCNAME(true);
 		this.#logger?.(`| setting TXT of '${this.domain.hostname}' to '${value}' ...`);
 		const response = (await this.#apiClient.updateTxtRecord(this.#payload, value));
 		this.#logger?.(`> checking if TXT of '${this.domain.hostname}' got the new value`);
-		await this.checkTXT(response.txt, true);
+		await this.checkTxtOrWait(response.txt, 5, 1500, true);
 		return true;
 	}
-	updateCertBotValidationTXT() {
-		return this.updateTXT(process.env.CERTBOT_VALIDATION ?? AcmeError.throwException("CERTBOT_VALIDATION is missing"));
+	updateCertBotValidationTxt() {
+		return this.updateTxt(process.env.CERTBOT_VALIDATION ?? AcmeError.throwException("CERTBOT_VALIDATION is missing"));
 	}
 	set txt(value) {
-		return this.updateTXT(value);
+		return this.updateTxt(value);
 	}
 };
 
